@@ -20,17 +20,20 @@
     }
 
     func makeUIView(context: Context) -> UITextInteractionView {
-      UITextInteractionView(
+      let view = UITextInteractionView(
         model: model,
         exclusionRects: overflowFrames,
         openURL: context.environment.openURL
       )
+      view.requestInitialSelection(context.environment.initialTextSelection)
+      return view
     }
 
     func updateUIView(_ uiView: UITextInteractionView, context: Context) {
       uiView.model = model
       uiView.exclusionRects = overflowFrames
       uiView.openURL = context.environment.openURL
+      uiView.requestInitialSelection(context.environment.initialTextSelection)
     }
   }
 #endif

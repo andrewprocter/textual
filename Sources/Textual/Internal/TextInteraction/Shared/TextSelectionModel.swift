@@ -31,6 +31,16 @@
     @ObservationIgnored
     var selectionDidChange: (() -> Void)?
 
+    /// Called after a new layout collection is installed, so platform views can apply work
+    /// that needs laid-out text, like an initial selection.
+    @ObservationIgnored
+    var layoutDidChange: (() -> Void)?
+
+    /// Set once the environment's initial selection has been handled, so later layout passes
+    /// and view updates don't select again over the person's own selection.
+    @ObservationIgnored
+    var didHandleInitialSelection = false
+
     @ObservationIgnored
     private var layoutCollection: any TextLayoutCollection
 
@@ -52,6 +62,7 @@
 
       let oldLayoutCollection = self.layoutCollection
       self.layoutCollection = layoutCollection
+      defer { layoutDidChange?() }
 
       guard
         let selectedRange,

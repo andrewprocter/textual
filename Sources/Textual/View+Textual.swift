@@ -159,6 +159,16 @@ extension TextualNamespace where Base: View {
     #endif
   }
 
+  /// Selects text as soon as text selection turns on; see ``InitialTextSelection``.
+  ///
+  /// Pair it with ``textSelection(_:)``. The selection applies once per selection session, the
+  /// first time the text has a layout, and shows the system selection handles.
+  @available(tvOS, unavailable)
+  @available(watchOS, unavailable)
+  public func initialTextSelection(_ selection: InitialTextSelection?) -> some View {
+    base.environment(\.initialTextSelection, selection)
+  }
+
   /// Sets the spacing used between table cells in ``StructuredText``.
   public func tableCellSpacing(
     horizontal: CGFloat? = nil,

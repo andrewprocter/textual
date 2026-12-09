@@ -27,6 +27,7 @@
 
     private(set) lazy var _tokenizer = UITextInputStringTokenizer(textInput: self)
     private let selectionInteraction: UITextInteraction
+    private var pendingInitialSelection: InitialTextSelection?
 
     init(
       model: TextSelectionModel,
@@ -93,6 +94,9 @@
         guard let self else { return }
         self.inputDelegate?.selectionDidChange(self)
       }
+      model.layoutDidChange = { [weak self] in
+        self?.applyInitialSelectionIfReady()
+      }
 
       let tapGesture = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
       addGestureRecognizer(tapGesture)
@@ -105,6 +109,70 @@
       }
 
       addInteraction(selectionInteraction)
+    }
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      applyInitialSelectionIfReady()
+    }
+
+    func requestInitialSelection(_ selection: InitialTextSelection?) {
+      guard let selection, !model.didHandleInitialSelection else {
+        return
+      }
+      pendingInitialSelection = selection
+      applyInitialSelectionIfReady()
+    }
+
+    /// Applies the pending initial selection once the view is in a window and the text has a
+    /// layout: both are needed to map a window point to text and to become first responder,
+    /// which is what makes `UITextInteraction` draw the selection handles.
+    private func applyInitialSelectionIfReady() {
+      guard
+        let selection = pendingInitialSelection,
+        !model.didHandleInitialSelection,
+        window != nil,
+        model.hasText
+      else {
+        return
+      }
+      pendingInitialSelection = nil
+      model.didHandleInitialSelection = true
+
+      guard let range = initialRange(for: selection) else {
+        return
+      }
+      _ = becomeFirstResponder()
+      model.selectedRange = range
+    }
+
+    private func initialRange(for selection: InitialTextSelection) -> TextRange? {
+      let wholeText = TextRange(from: model.startPosition, to: model.endPosition)
+      switch selection {
+      case .all:
+        return wholeText
+      case .sentence(let windowPoint):
+        let point = convert(windowPoint, from: nil)
+        guard bounds.contains(point) else {
+          return nil
+        }
+        return sentenceRange(at: point) ?? wholeText
+      }
+    }
+
+    private func sentenceRange(at point: CGPoint) -> TextRange? {
+      guard
+        let position = model.closestPosition(to: point),
+        let range = rangeEnclosingPosition(
+          TextPositionBox(position),
+          with: .sentence,
+          inDirection: .storage(.forward)
+        ) as? TextRangeBox,
+        !range.wrappedValue.isCollapsed
+      else {
+        return nil
+      }
+      return range.wrappedValue
     }
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
