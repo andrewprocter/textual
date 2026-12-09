@@ -159,10 +159,22 @@ extension TextualNamespace where Base: View {
     #endif
   }
 
-  /// Selects text as soon as text selection turns on; see ``InitialTextSelection``.
+  /// Sets whether selectable text responds to touches.
   ///
-  /// Pair it with ``textSelection(_:)``. The selection applies once per selection session, the
-  /// first time the text has a layout, and shows the system selection handles.
+  /// Inactive text keeps its selection machinery laid out but lets touches through, so a long
+  /// press can reach your own gesture or context menu. Activating it later selects instantly,
+  /// with no relayout. Use it with ``textSelection(_:)`` set to `.enabled`. Deactivating clears
+  /// the selection. iOS-family platforms only; other platforms ignore it.
+  @available(tvOS, unavailable)
+  @available(watchOS, unavailable)
+  public func textSelectionActive(_ isActive: Bool) -> some View {
+    base.environment(\.textSelectionIsActive, isActive)
+  }
+
+  /// Selects text as soon as selection becomes active; see ``InitialTextSelection``.
+  ///
+  /// Pair it with ``textSelection(_:)`` and ``textSelectionActive(_:)``. The selection applies
+  /// once each time selection becomes active, and shows the system selection handles.
   @available(tvOS, unavailable)
   @available(watchOS, unavailable)
   public func initialTextSelection(_ selection: InitialTextSelection?) -> some View {

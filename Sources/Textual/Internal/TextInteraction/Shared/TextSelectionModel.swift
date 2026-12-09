@@ -36,11 +36,6 @@
     @ObservationIgnored
     var layoutDidChange: (() -> Void)?
 
-    /// Set once the environment's initial selection has been handled, so later layout passes
-    /// and view updates don't select again over the person's own selection.
-    @ObservationIgnored
-    var didHandleInitialSelection = false
-
     @ObservationIgnored
     private var layoutCollection: any TextLayoutCollection
 

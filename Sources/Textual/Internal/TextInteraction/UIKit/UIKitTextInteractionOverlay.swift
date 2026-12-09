@@ -25,7 +25,10 @@
         exclusionRects: overflowFrames,
         openURL: context.environment.openURL
       )
-      view.requestInitialSelection(context.environment.initialTextSelection)
+      view.setActive(
+        context.environment.textSelectionIsActive,
+        initialSelection: context.environment.initialTextSelection
+      )
       return view
     }
 
@@ -33,7 +36,10 @@
       uiView.model = model
       uiView.exclusionRects = overflowFrames
       uiView.openURL = context.environment.openURL
-      uiView.requestInitialSelection(context.environment.initialTextSelection)
+      uiView.setActive(
+        context.environment.textSelectionIsActive,
+        initialSelection: context.environment.initialTextSelection
+      )
     }
   }
 #endif

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A selection that ``StructuredText`` and ``InlineText`` apply once, when text selection turns on.
+/// A selection that ``StructuredText`` and ``InlineText`` apply once, when selection becomes active.
 ///
 /// Use it to start selection from your own UI, for example a "Select Text" menu item, so the
 /// person sees something selected straight away instead of an unchanged view.
@@ -18,4 +18,5 @@ public enum InitialTextSelection: Equatable, Sendable {
 
 extension EnvironmentValues {
   @Entry var initialTextSelection: InitialTextSelection? = nil
+  @Entry var textSelectionIsActive: Bool = true
 }

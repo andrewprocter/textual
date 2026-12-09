@@ -27,7 +27,9 @@
 
     private(set) lazy var _tokenizer = UITextInputStringTokenizer(textInput: self)
     private let selectionInteraction: UITextInteraction
-    private var pendingInitialSelection: InitialTextSelection?
+    private var isActive: Bool?
+    private var initialSelection: InitialTextSelection?
+    private var appliedInitialRange: TextRange?
 
     init(
       model: TextSelectionModel,
@@ -95,7 +97,7 @@
         self.inputDelegate?.selectionDidChange(self)
       }
       model.layoutDidChange = { [weak self] in
-        self?.applyInitialSelectionIfReady()
+        self?.scheduleInitialSelection()
       }
 
       let tapGesture = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
@@ -113,37 +115,91 @@
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
-      applyInitialSelectionIfReady()
+      scheduleInitialSelection()
     }
 
-    func requestInitialSelection(_ selection: InitialTextSelection?) {
-      guard let selection, !model.didHandleInitialSelection else {
+    /// Inactive text ignores touches, so they reach the views behind it, and holds no
+    /// selection. Becoming active applies `initialSelection`, if any.
+    func setActive(_ active: Bool, initialSelection selection: InitialTextSelection?) {
+      guard active != isActive else {
         return
       }
-      pendingInitialSelection = selection
-      applyInitialSelectionIfReady()
+      isActive = active
+      isUserInteractionEnabled = active
+      appliedInitialRange = nil
+      if active {
+        initialSelection = selection
+        scheduleInitialSelection()
+      } else {
+        initialSelection = nil
+        if model.selectedRange != nil {
+          model.selectedRange = nil
+        }
+        if isFirstResponder {
+          _ = resignFirstResponder()
+        }
+      }
     }
 
-    /// Applies the pending initial selection once the view is in a window and the text has a
-    /// layout: both are needed to map a window point to text and to become first responder,
-    /// which is what makes `UITextInteraction` draw the selection handles.
+    /// Defers to the next run-loop turn: SwiftUI delivers several layouts while text first
+    /// appears, and a range built from an early layout goes stale before UIKit's edit menu
+    /// reads it.
+    private func scheduleInitialSelection() {
+      guard initialSelection != nil else {
+        return
+      }
+      DispatchQueue.main.async { [weak self] in
+        self?.applyInitialSelectionIfReady()
+      }
+    }
+
+    /// Selects the requested range, and selects it again after each layout change until the
+    /// person moves the selection themselves. Needs a window and laid-out text: both are needed
+    /// to map a window point to text and to become first responder, which is what makes
+    /// `UITextInteraction` draw the handles.
     private func applyInitialSelectionIfReady() {
-      guard
-        let selection = pendingInitialSelection,
-        !model.didHandleInitialSelection,
-        window != nil,
-        model.hasText
-      else {
+      guard let selection = initialSelection, window != nil, model.hasText else {
         return
       }
-      pendingInitialSelection = nil
-      model.didHandleInitialSelection = true
-
+      if let appliedInitialRange, let selectedRange = model.selectedRange,
+        selectedRange != appliedInitialRange
+      {
+        finishInitialSelection()
+        return
+      }
       guard let range = initialRange(for: selection) else {
+        finishInitialSelection()
+        return
+      }
+      guard model.selectedRange != range else {
         return
       }
       _ = becomeFirstResponder()
+      appliedInitialRange = range
       model.selectedRange = range
+      showSelectionUI()
+      logger.debug("initial selection applied: \(range)")
+    }
+
+    /// `UITextInteraction` only draws selection UI for selections its own gestures made; a
+    /// programmatic one needs its display interaction activated and refreshed.
+    private func showSelectionUI() {
+      let display =
+        interactions.lazy.compactMap { $0 as? UITextSelectionDisplayInteraction }.first
+        ?? {
+          let display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
+          addInteraction(display)
+          return display
+        }()
+      display.isActivated = true
+      display.setNeedsSelectionUpdate()
+    }
+
+    /// The person has taken over the selection (or the request doesn't apply to this text):
+    /// stop re-applying it after layout changes.
+    private func finishInitialSelection() {
+      initialSelection = nil
+      appliedInitialRange = nil
     }
 
     private func initialRange(for selection: InitialTextSelection) -> TextRange? {
@@ -176,6 +232,7 @@
     }
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+      finishInitialSelection()
       let location = gesture.location(in: self)
       guard let url = model.url(for: location) else {
         model.selectedRange = nil
@@ -213,6 +270,8 @@
     }
   }
 
+  extension UITextInteractionView: UITextSelectionDisplayInteractionDelegate {}
+
   extension UITextInteractionView: UITextInteractionDelegate {
     func interactionShouldBegin(_ interaction: UITextInteraction, at point: CGPoint) -> Bool {
       logger.debug("interactionShouldBegin(at: \(point.logDescription)) -> true")
@@ -221,6 +280,7 @@
 
     func interactionWillBegin(_ interaction: UITextInteraction) {
       logger.debug("interactionWillBegin")
+      finishInitialSelection()
       _ = self.becomeFirstResponder()
     }
 
