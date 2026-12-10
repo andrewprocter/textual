@@ -30,6 +30,10 @@
     private var isActive: Bool?
     private var initialSelection: InitialTextSelection?
     private var appliedInitialRange: TextRange?
+    private lazy var editMenuInteraction = UIEditMenuInteraction(delegate: self)
+    private var isEditMenuVisible = false
+    /// UIKit closes the edit menu when a touch lands, before the tap that closed it is recognized.
+    private var editMenuDismissedAt: Date?
 
     init(
       model: TextSelectionModel,
@@ -111,6 +115,7 @@
       }
 
       addInteraction(selectionInteraction)
+      addInteraction(editMenuInteraction)
     }
 
     override func didMoveToWindow() {
@@ -174,10 +179,16 @@
       guard model.selectedRange != range else {
         return
       }
+      let isFirstApplication = appliedInitialRange == nil
       _ = becomeFirstResponder()
       appliedInitialRange = range
       model.selectedRange = range
       showSelectionUI()
+      if isFirstApplication {
+        presentEditMenu()
+      } else if isEditMenuVisible {
+        editMenuInteraction.updateVisibleMenuPosition(animated: false)
+      }
       logger.debug("initial selection applied: \(range)")
     }
 
@@ -231,14 +242,55 @@
       return range.wrappedValue
     }
 
+    /// A tap inside the selection toggles its edit menu, as in other iOS text; anywhere else it
+    /// opens the link there or clears the selection.
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
       finishInitialSelection()
       let location = gesture.location(in: self)
-      guard let url = model.url(for: location) else {
+      if let url = model.url(for: location) {
+        openURL(url)
+        return
+      }
+      guard selectionBounds().contains(location) else {
         model.selectedRange = nil
         return
       }
-      openURL(url)
+      if isEditMenuVisible {
+        editMenuInteraction.dismissMenu()
+      } else if !editMenuWasJustDismissed() {
+        presentEditMenu()
+      }
+    }
+
+    private func presentEditMenu() {
+      let bounds = selectionBounds()
+      guard !bounds.isNull else {
+        return
+      }
+      _ = becomeFirstResponder()
+      editMenuInteraction.presentEditMenu(
+        with: UIEditMenuConfiguration(
+          identifier: nil,
+          sourcePoint: CGPoint(x: bounds.midX, y: bounds.minY)
+        )
+      )
+    }
+
+    /// True when the menu closed while this tap was landing, so the tap was the one closing it.
+    private func editMenuWasJustDismissed() -> Bool {
+      guard let editMenuDismissedAt else {
+        return false
+      }
+      return Date().timeIntervalSince(editMenuDismissedAt) < 0.5
+    }
+
+    /// The smallest rect around the selected text, or `.null` with nothing selected.
+    private func selectionBounds() -> CGRect {
+      guard let selectedRange = model.selectedRange, !selectedRange.isCollapsed else {
+        return .null
+      }
+      return model.selectionRects(for: selectedRange)
+        .reduce(CGRect.null) { $0.union($1.rect) }
     }
 
     @objc private func share(_ sender: Any?) {
@@ -272,6 +324,32 @@
 
   extension UITextInteractionView: UITextSelectionDisplayInteractionDelegate {}
 
+  extension UITextInteractionView: @preconcurrency UIEditMenuInteractionDelegate {
+    func editMenuInteraction(
+      _ interaction: UIEditMenuInteraction,
+      targetRectFor configuration: UIEditMenuConfiguration
+    ) -> CGRect {
+      selectionBounds()
+    }
+
+    func editMenuInteraction(
+      _ interaction: UIEditMenuInteraction,
+      willPresentMenuFor configuration: UIEditMenuConfiguration,
+      animator: any UIEditMenuInteractionAnimating
+    ) {
+      isEditMenuVisible = true
+    }
+
+    func editMenuInteraction(
+      _ interaction: UIEditMenuInteraction,
+      willDismissMenuFor configuration: UIEditMenuConfiguration,
+      animator: any UIEditMenuInteractionAnimating
+    ) {
+      isEditMenuVisible = false
+      editMenuDismissedAt = Date()
+    }
+  }
+
   extension UITextInteractionView: UITextInteractionDelegate {
     func interactionShouldBegin(_ interaction: UITextInteraction, at point: CGPoint) -> Bool {
       logger.debug("interactionShouldBegin(at: \(point.logDescription)) -> true")
@@ -281,6 +359,7 @@
     func interactionWillBegin(_ interaction: UITextInteraction) {
       logger.debug("interactionWillBegin")
       finishInitialSelection()
+      editMenuInteraction.dismissMenu()
       _ = self.becomeFirstResponder()
     }
 
